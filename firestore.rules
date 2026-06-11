@@ -1,0 +1,67 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // ── Users ──────────────────────────────────────────────────────────────
+    match /users/{userId} {
+      allow read: if request.auth != null && request.auth.uid == userId;
+      allow create: if request.auth != null && request.auth.uid == userId;
+      allow update: if request.auth != null && request.auth.uid == userId;
+
+      // Cloud Functions need to read users to look up FCM tokens — allow
+      // authenticated reads of other users' docs (e.g., for FCM token lookup)
+      // via a separate rule below on the collection level.
+
+      // Favorites subcollection
+      match /favorites/{propertyId} {
+        allow read, write: if request.auth != null && request.auth.uid == userId;
+      }
+    }
+
+    // Allow any authenticated user to read another user's document
+    // so agents can see customer names on bookings, and Cloud Functions
+    // can look up FCM tokens. Write is still restricted to own doc only.
+    match /users/{userId} {
+      allow read: if request.auth != null;
+    }
+
+    // ── Properties ─────────────────────────────────────────────────────────
+    // Anyone (even unauthenticated) can read properties.
+    // Only agents can create/update/delete their own listings.
+    match /properties/{propertyId} {
+      allow read: if true;
+      allow create: if request.auth != null
+        && request.resource.data.agentId == request.auth.uid;
+      allow update: if request.auth != null
+        && resource.data.agentId == request.auth.uid;
+      allow delete: if request.auth != null
+        && resource.data.agentId == request.auth.uid;
+    }
+
+    // ── Bookings ───────────────────────────────────────────────────────────
+    // READ (get + list):
+    //   • The booking's customer can read it.
+    //   • The booking's agent can read it.
+    //   For LIST queries (where propertyId == X, where agentId == X) Firestore
+    //   evaluates rules against EACH document returned, so the same conditions
+    //   apply — but we must also allow the list operation itself.
+    match /bookings/{bookingId} {
+      allow get: if request.auth != null
+        && (resource.data.customerId == request.auth.uid
+          || resource.data.agentId == request.auth.uid);
+
+      // Allow list queries scoped to the authenticated user's own bookings
+      // (customerid == uid) OR the agent's bookings (agentId == uid).
+      // Firestore evaluates this rule per document in the result set.
+      allow list: if request.auth != null
+        && (resource.data.customerId == request.auth.uid
+          || resource.data.agentId == request.auth.uid);
+
+      allow create: if request.auth != null
+        && request.resource.data.customerId == request.auth.uid;
+
+      allow update: if request.auth != null
+        && (resource.data.customerId == request.auth.uid
+          || resource.data.agentId == request.auth.uid);
+    }
+  }
+}

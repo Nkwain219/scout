@@ -1,0 +1,26 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    // Helper function
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // ── Properties Images ────────────────────────────────────────────────--
+    // Allow authenticated users (agents) to upload property images
+    match /properties/{propertyId}/{fileName} {
+      allow read: if true;
+      allow write: if isAuthenticated() 
+                   && request.resource.size < 5 * 1024 * 1024 // Max 5MB
+                   && request.resource.contentType.matches('image/.*');
+    }
+
+    // ── User Verification ────────────────────────────────────────────────--
+    match /verification/{fileName} {
+      allow read: if isAuthenticated(); 
+      allow write: if isAuthenticated()
+                   && request.resource.size < 5 * 1024 * 1024
+                   && request.resource.contentType.matches('image/.*');
+    }
+  }
+}
